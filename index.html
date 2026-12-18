@@ -10347,19 +10347,23 @@ function primeScanSound() {
 document.addEventListener('click', () => { void primeScanSound(); }, { capture: true, passive: true });
 document.addEventListener('keydown', () => { void primeScanSound(); }, { capture: true, passive: true });
 function playScanSound() {
+  try {
+    if (typeof navigator.vibrate === 'function') navigator.vibrate(220);
+  } catch (e) { /* vibrace není na tomto zařízení dostupná */ }
   primeScanSound().then(audio => {
     if (!audio || audio.state !== 'running') return;
     const oscillator = audio.createOscillator();
     const gain = audio.createGain();
     const t = audio.currentTime;
-    oscillator.type = 'sine';
-    oscillator.frequency.setValueAtTime(1100, t);
+    oscillator.type = 'square';
+    oscillator.frequency.setValueAtTime(1350, t);
     gain.gain.setValueAtTime(0.001, t);
-    gain.gain.exponentialRampToValueAtTime(0.32, t + 0.008);
-    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+    gain.gain.exponentialRampToValueAtTime(0.80, t + 0.008);
+    gain.gain.setValueAtTime(0.80, t + 0.18);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
     oscillator.connect(gain); gain.connect(audio.destination);
     oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
-    oscillator.start(t); oscillator.stop(t + 0.16);
+    oscillator.start(t); oscillator.stop(t + 0.25);
   }).catch(() => {});
 }
 
