@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Záchrana evidence odbavení</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef2f4;color:#192734;font:16px/1.5 system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:20px 16px 36px}h1{font-size:23px;margin:0 0 8px}p{margin:0 0 12px}
+section{margin:14px 0;padding:16px;background:white;border:1px solid #d6dee3;border-radius:12px}
+h2{font-size:17px;margin:0 0 8px;overflow-wrap:anywhere}.status{font-weight:600}.success{color:#17643a}.warn{color:#9e4b14}
+.key{color:#5d6871;font-size:12px;overflow-wrap:anywhere}.stats{display:flex;flex-wrap:wrap;gap:12px;margin:12px 0}
+.stat{flex:1;min-width:80px;background:#eff4f6;padding:10px;border-radius:8px}.stat b{display:block;font-size:23px}.stat span{font-size:12px}
+button{border:0;border-radius:8px;background:#193245;color:white;font:inherit;font-weight:600;padding:12px 14px;cursor:pointer;margin:4px 4px 4px 0}
+button.secondary{background:#e3eaf0;color:#193245}button:disabled{opacity:.5;cursor:default}
+.small{font-size:13px;color:#51616d}
+</style>
+</head>
+<body>
+<main>
+<h1>Záchrana evidence odbavení</h1>
+<p>Stránka pouze čte záznamy uložené v tomto prohlížeči. Nic nemaže, nemění ani neodesílá.</p>
+<button type="button" class="secondary" id="refresh">Znovu zkontrolovat</button>
+<p id="overall" class="small" role="status"></p>
+<div id="results"></div>
+<p class="small">Pokud jsou údaje dostupné v jiné původní kartě, vyexportujte je přímo z ní. Tato stránka neobnovuje již vymazaná data ani údaje z jiného telefonu nebo prohlížeče.</p>
+</main>
+<script>
+'use strict';
+const knownKeys = [
+  ['vv2026gh.ostrava.checkins', 'Ostrava 2026'],
+  ['vv2026gh.checkins', 'Starší evidence (Praha)']
+];
+function readData(storage,key) {
+  try {
+    const raw=storage.getItem(key);
+    if(raw===null) return {state:'missing',raw:null,entries:[]};
+    try {
+      const parsed=JSON.parse(raw);
+      if(!parsed || typeof parsed!=='object' || Array.isArray(parsed))throw new Error('neočekávaný formát');
+      return {state:'ok',raw,entries:Object.entries(parsed)};
+    } catch(e){return {state:'invalid',raw,entries:[]};}
+  } catch(e){return {state:'blocked',raw:null,entries:[]};}
+}
+function csvFor(entries) {
+  const clean=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+  const lines=[['Kód','Stav','Datum','Čas','Způsob','Časové razítko','Původně'].map(clean).join(';')];
+  for(const [k,v] of entries){
+    const r=v && typeof v==='object'?v:{};
+    lines.push([k,r.stav,r.datum,r.cas,r.zpusob,r.ts,r.puvodne].map(clean).join(';'));
+  }
+  return '\uFEFF'+lines.join('\r\n');
+}
+function element(tag,text,cls){
+  const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;
+}
+async function exportFile(name,body,type) {
+  const blob=new Blob([body],{type});
+  try {
+    const f=new File([blob],name,{type});
+    if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:'Záchranný export odbavení'});return;}
+  }catch(e){if(e&&e.name==='AbortError')return;}
+  const a=element('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();
+  const url=a.href;a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+function render(){
+  const root=document.getElementById('results');root.textContent='';
+  document.getElementById('overall').textContent='Kontrola: '+new Date().toLocaleString('cs-CZ');
+  for(const [key,label] of knownKeys){
+    const d=readData({getItem:k=>window.localStorage.getItem(k)},key);
+    const section=element('section');
+    section.append(element('h2',label),element('p',key,'key'));
+    if(d.state==='blocked')section.append(element('p','Prohlížeč nedovolil číst místní úložiště.','status warn'));
+    else if(d.state==='missing')section.append(element('p','Klíč v tomto prohlížeči neexistuje.','status warn'));
+    else if(d.state==='invalid')section.append(element('p','Záznam je přítomen, ale nejde přečíst jako běžná evidence. Uložte surovou zálohu.','status warn'));
+    else {
+      const n=d.entries.filter(([,v])=>v?.stav==='ODBAVENO').length;
+      const returned=d.entries.filter(([,v])=>v?.stav==='VRACENO').length;
+      section.append(element('p',d.entries.length?'Nalezeny uložené záznamy.':'Klíč existuje, ale evidence je prázdná.','status '+(d.entries.length?'success':'warn')));
+      const row=element('div',undefined,'stats');
+      for(const [name,value] of [['Záznamů',d.entries.length],['Odbaveno',n],['Vráceno',returned]]){
+        const stat=element('div',undefined,'stat');stat.append(element('b',value),element('span',name));row.append(stat);
+      }
+      section.append(row);
+    }
+    const prefix=key.includes('.ostrava.')?'Ostrava':'Starsi';
+    if(d.state==='ok'&&d.entries.length){
+      const button=element('button','Uložit / sdílet CSV');button.type='button';
+      button.onclick=()=>exportFile(prefix+'_zachrana.csv',csvFor(d.entries),'text/csv');section.append(button);
+    }
+    if(d.raw!==null){
+      const button=element('button','Uložit / sdílet surovou zálohu (JSON)','secondary');button.type='button';
+      button.onclick=()=>exportFile(prefix+'_zachrana.json',JSON.stringify({key,exportedAt:new Date().toISOString(),raw:d.raw},null,2),'application/json');section.append(button);
+    }
+    root.append(section);
+  }
+}
+document.getElementById('refresh').addEventListener('click',render);
+window.addEventListener('pageshow',render);
+render();
+</script>
+</body>
+</html>
